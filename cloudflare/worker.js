@@ -49,13 +49,34 @@ async function conferir(site) {
   return problema;
 }
 
+// O ntfy gratuito limita mensagens por endereço de internet, e o da Cloudflare é
+// dividido com outros usuários: em 26/12/2026 recusou o aviso de queda (429).
+// Por isso insiste na mesma rodada; se nada passar, deixa registrado em
+// "ultimo_aviso" e a próxima rodada (5 min) tenta de novo.
+const ESPERAS_MS = [0, 10000, 20000, 30000];
+
 async function notificar(env, { titulo, texto, prioridade, tags }) {
-  const r = await fetch("https://ntfy.sh/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ topic: env.NTFY_TOPICO, title: titulo, message: texto, priority: prioridade, tags }),
-  });
-  if (!r.ok) throw new Error(`ntfy respondeu ${r.status}`);
+  let erro = "";
+  for (const espera of ESPERAS_MS) {
+    if (espera) await new Promise((r) => setTimeout(r, espera));
+    try {
+      const r = await fetch("https://ntfy.sh/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: env.NTFY_TOPICO, title: titulo, message: texto, priority: prioridade, tags }),
+      });
+      if (r.ok) {
+        await env.VIGIA_MAYA.put("ultimo_aviso", `${new Date().toISOString()} ok: ${titulo}`);
+        return;
+      }
+      erro = `ntfy respondeu ${r.status}: ${(await r.text()).slice(0, 200)}`;
+    } catch (e) {
+      erro = `ntfy sem resposta: ${e.message}`;
+    }
+    console.error(erro);
+  }
+  await env.VIGIA_MAYA.put("ultimo_aviso", `${new Date().toISOString()} FALHOU: ${titulo} | ${erro}`);
+  throw new Error(erro);
 }
 
 async function rodar(env, site = SITE) {
