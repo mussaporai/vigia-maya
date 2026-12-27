@@ -9,7 +9,10 @@ const REAVISO_MS = 2 * 60 * 60 * 1000;
 
 async function pegar(url) {
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(20000), cf: { cacheTtl: 0 } });
+    // Sempre ao vivo: com cf.cacheTtl=0 a Cloudflare devolvia cópia antiga (STALE)
+    // e a vigia alternava "caiu"/"voltou" numa queda só, contínua (16/12 a 26/12/2026).
+    const u = `${url}?vigia=${Date.now()}`;
+    const r = await fetch(u, { signal: AbortSignal.timeout(20000), cache: "no-store" });
     let corpo = null;
     try { corpo = await r.json(); } catch {}
     return { status: r.status, corpo };
